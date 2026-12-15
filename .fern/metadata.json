@@ -1,0 +1,14 @@
+{
+  "cliVersion": "5.229.0",
+  "generatorName": "fernapi/fern-swift-sdk",
+  "generatorVersion": "0.37.7",
+  "generatorConfig": {
+    "moduleName": "DFS",
+    "clientClassName": "DFSClient"
+  },
+  "originGitCommit": "8103adf72236998802851051b646dcc3421583c2",
+  "originGitCommitIsDirty": false,
+  "invokedBy": "manual",
+  "requestedVersion": "0.0.0",
+  "sdkVersion": "0.0.0"
+}

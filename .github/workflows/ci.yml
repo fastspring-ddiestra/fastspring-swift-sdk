@@ -1,0 +1,69 @@
+# Builds and tests the SDK and runs its acceptance tests against QA on every pull request, including
+# the ones Fern opens. The steps live in the private fastspring-ddiestra/sdk-workflows repo, checked
+# out with a read-only deploy key (secret SDK_WORKFLOWS_DEPLOY_KEY).
+name: CI
+
+on:
+  pull_request:
+    branches: [main, beta]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  sdk:
+    name: Build and test the SDK
+    runs-on: macos-15
+    steps:
+      - name: Checkout SDK
+        uses: actions/checkout@v5
+        with:
+          path: fastspring-swift-sdk
+
+      - name: Checkout sdk-workflows
+        uses: actions/checkout@v5
+        with:
+          repository: fastspring-ddiestra/sdk-workflows
+          ssh-key: ${{ secrets.SDK_WORKFLOWS_DEPLOY_KEY }}
+          path: .sdk-workflows
+
+      - name: Build and test
+        uses: ./.sdk-workflows/actions/sdk-build
+        with:
+          language: swift
+          sdk-dir: fastspring-swift-sdk
+
+  acceptance:
+    name: Acceptance tests against QA
+    needs: sdk
+    runs-on: macos-15
+    # One run at a time: QA rate-limits the API credentials.
+    concurrency:
+      group: qa-acceptance
+      cancel-in-progress: false
+    env:
+      FASTSPRING_USERNAME: ${{ secrets.FASTSPRING_USERNAME }}
+      FASTSPRING_PASSWORD: ${{ secrets.FASTSPRING_PASSWORD }}
+    steps:
+      - name: Checkout SDK
+        uses: actions/checkout@v5
+        with:
+          path: fastspring-swift-sdk
+
+      - name: Checkout sdk-workflows
+        uses: actions/checkout@v5
+        with:
+          repository: fastspring-ddiestra/sdk-workflows
+          ssh-key: ${{ secrets.SDK_WORKFLOWS_DEPLOY_KEY }}
+          path: .sdk-workflows
+
+      - name: Run the acceptance tests
+        uses: ./.sdk-workflows/actions/acceptance
+        with:
+          language: swift
+          sdk-dir: fastspring-swift-sdk
+          tests-deploy-key: ${{ secrets.ACCEPTANCE_TESTS_DEPLOY_KEY }}
