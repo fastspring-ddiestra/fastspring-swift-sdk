@@ -1,0 +1,75 @@
+name: Publish
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Preview only, skip publication
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.event_name == 'release' || github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    environment: swift-publish
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve a stable or beta tag on its release branch
+        shell: bash
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          PRE: ${{ github.event.release.prerelease }}
+        run: |
+          set -euo pipefail
+          pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.[1-9][0-9]*)?$'
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            # Descending SemVer order puts v1.2.0 above v1.2.0-beta.2.
+            TAG=$(git -c versionsort.suffix=-beta. tag --sort=-version:refname |
+              grep -E "$pattern" | sed -n '1p' || true)
+          fi
+          if [[ ! "$TAG" =~ $pattern ]]; then
+            echo "::error::No valid stable or beta release tag found"
+            exit 1
+          fi
+          branch=main
+          beta=false
+          if [[ "$TAG" == *-beta.* ]]; then
+            branch=beta
+            beta=true
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then
+            [[ "$PRE" == "$beta" && "$GITHUB_REF" == "refs/tags/$TAG" ]] || exit 1
+          fi
+          sha=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+          git merge-base --is-ancestor "$sha" "origin/$branch"
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then
+            [[ "$sha" == "$GITHUB_SHA" ]] || exit 1
+          fi
+          git checkout --detach "$sha"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+          echo "BETA=$beta" >> "$GITHUB_ENV"
+          echo "Selected $TAG at $sha" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Validate Swift package manifest
+        run: swift package dump-package > /dev/null
+      - name: Confirm the public SwiftPM tag and report its installation URL
+        if: github.event_name == 'release' || !inputs.dry_run
+        run: |
+          url="https://github.com/$GITHUB_REPOSITORY.git"
+          git ls-remote --exit-code "$url" "refs/tags/$TAG"
+          echo "SwiftPM package $url at $VERSION is available via its Git tag." >> "$GITHUB_STEP_SUMMARY"
